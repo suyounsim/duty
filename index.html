@@ -442,6 +442,7 @@
       members: ["이한경", "김영아", "심수연", "이새아", "장현경", "정희영"],
       anchorDate: "2026-12-28",
       anchorOrder: [0, 1, 2, 3, 4, 5],
+      anchors: [{ date: "2026-12-28", order: [0, 1, 2, 3, 4, 5] }],
       disabledLegalHolidays: [],
       enabledWeekends: [],
       customHolidays: [],
@@ -456,20 +457,28 @@
     let selectedDateStr = toDateStr(today);
     let editingRoomIdx = 0;
 
+    function normalizeState(raw) {
+      const def = defaultState();
+      const merged = {
+        ...def,
+        ...raw,
+        disabledLegalHolidays: (raw && raw.disabledLegalHolidays) || [],
+        enabledWeekends: (raw && raw.enabledWeekends) || [],
+        customHolidays: (raw && raw.customHolidays) || [],
+        dayOverrides: (raw && raw.dayOverrides) || {},
+        leaves: (raw && raw.leaves) || {}
+      };
+      if (!merged.anchors || merged.anchors.length === 0) {
+        merged.anchors = [{ date: merged.anchorDate || def.anchorDate, order: merged.anchorOrder || def.anchorOrder }];
+      }
+      return merged;
+    }
+
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return defaultState();
-        const parsed = JSON.parse(raw);
-        return {
-          ...defaultState(),
-          ...parsed,
-          disabledLegalHolidays: parsed.disabledLegalHolidays || [],
-          enabledWeekends: parsed.enabledWeekends || [],
-          customHolidays: parsed.customHolidays || [],
-          dayOverrides: parsed.dayOverrides || {},
-          leaves: parsed.leaves || {}
-        };
+        return normalizeState(JSON.parse(raw));
       } catch {
         return defaultState();
       }
@@ -546,8 +555,15 @@
       if (state.dayOverrides[dateStr]) {
         return { order: state.dayOverrides[dateStr], isManual: true };
       }
-      const diff = countWorkdaysDiff(state.anchorDate, dateStr);
-      const base = state.anchorOrder;
+      // 해당 날짜 이전(또는 당일)의 가장 최근 기준점을 찾아 과거 기록을 보호
+      const sortedAnchors = [...(state.anchors || [])].sort((a, b) => a.date.localeCompare(b.date));
+      let activeAnchor = sortedAnchors[0] || { date: state.anchorDate, order: state.anchorOrder };
+      for (const a of sortedAnchors) {
+        if (a.date <= dateStr) activeAnchor = a;
+        else break;
+      }
+      const diff = countWorkdaysDiff(activeAnchor.date, dateStr);
+      const base = activeAnchor.order;
       const n = 6;
       // A가 월요일 1번 방 → 화요일 2번 방 → 수요일 3번 방으로 내려오는 순환 로직
       const order = Array.from({ length: n }, (_, i) => base[((i - diff) % n + n) % n]);
@@ -934,10 +950,18 @@
       const newOrder = Array.from(document.querySelectorAll(".manual-select")).map(s => Number(s.value));
       const setAnchor = document.getElementById("manualSetAnchor").checked;
       if (setAnchor) {
+        if (!state.anchors) state.anchors = [{ date: state.anchorDate, order: state.anchorOrder }];
+        const existingIdx = state.anchors.findIndex(a => a.date === selectedDateStr);
+        if (existingIdx >= 0) {
+          state.anchors[existingIdx].order = newOrder;
+        } else {
+          state.anchors.push({ date: selectedDateStr, order: newOrder });
+          state.anchors.sort((a, b) => a.date.localeCompare(b.date));
+        }
         state.anchorDate = selectedDateStr;
         state.anchorOrder = newOrder;
         delete state.dayOverrides[selectedDateStr];
-        showToast("새 기준으로 순환이 재설정되었습니다.");
+        showToast("이 날짜부터 새 기준으로 순환이 시작됩니다. (과거 유지)");
       } else {
         state.dayOverrides[selectedDateStr] = newOrder;
         showToast("오늘만 수동 순서가 적용되었습니다.");
@@ -995,15 +1019,7 @@
       dbRef.on("value", (snapshot) => {
         const data = snapshot.val();
         if (data) {
-          state = {
-            ...defaultState(),
-            ...data,
-            disabledLegalHolidays: data.disabledLegalHolidays || [],
-            enabledWeekends: data.enabledWeekends || [],
-            customHolidays: data.customHolidays || [],
-            dayOverrides: data.dayOverrides || {},
-            leaves: data.leaves || {}
-          };
+          state = normalizeState(data);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
           renderCalendar();
           renderDetail();

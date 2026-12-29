@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>멤버별 휴가 리스트</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --border: #e5e7eb;
+      --leave: #ea580c;
+      --leave-bg: #fff7ed;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 640px; margin: 0 auto; }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px; flex-wrap: wrap; gap: 10px;
+    }
+    h1 { font-size: 20px; font-weight: 800; }
+    .controls { display: flex; gap: 8px; align-items: center; }
+    select, .btn {
+      padding: 8px 12px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--card); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    .member-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    .member-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 10px;
+    }
+    .member-name { font-size: 16px; font-weight: 700; }
+    .count-badge {
+      background: var(--leave-bg); color: var(--leave);
+      font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    }
+    .leave-list { display: flex; flex-direction: column; gap: 6px; }
+    .leave-item {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; padding: 6px 8px; background: #f9fafb; border-radius: 8px;
+    }
+    .leave-date { font-weight: 700; color: var(--text); }
+    .leave-meta { font-size: 12px; color: var(--muted); }
+    .sub-tag { color: #0f766e; font-weight: 700; }
+    .empty-msg { font-size: 13px; color: var(--muted); padding: 4px 0; }
+    .status { font-size: 12px; color: var(--muted); margin-bottom: 10px; text-align: right; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>📋 멤버별 휴가 리스트</h1>
+      <div class="controls">
+        <select id="yearFilter">
+          <optgroup label="3월 ~ 다음 해 2월 기준">
+            <option value="F:2026">2026.03 ~ 2027.02</option>
+            <option value="F:2027">2027.03 ~ 2028.02</option>
+          </optgroup>
+          <optgroup label="연도별 (1월 ~ 12월)">
+            <option value="C:2026">2026년 전체</option>
+            <option value="C:2027">2027년 전체</option>
+            <option value="C:2028">2028년 전체</option>
+          </optgroup>
+          <option value="ALL">전체 기간</option>
+        </select>
+        <button class="btn btn-primary" id="btnExportCsv">엑셀(CSV) 저장</button>
+      </div>
+    </header>
+    <div class="status" id="statusText">데이터 불러오는 중...</div>
+    <div id="listContainer"></div>
+  </div>
+
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <script>
+    // 기존 index.html과 동일한 Firebase 설정
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyB-pIF00kXYuWvOdu1q4tJ1pejyJy-y6zA",
+      authDomain: "hpc-duty.firebaseapp.com",
+      databaseURL: "https://hpc-duty-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "hpc-duty",
+      storageBucket: "hpc-duty.firebasestorage.app",
+      messagingSenderId: "923410008423",
+      appId: "1:923410008423:web:2804b327ce6e26a1fa07c2"
+    };
+    const DB_PATH = "duty_schedule/shared_state";
+    const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+
+    const LEGAL_HOLIDAYS = [
+      "2026-01-01","2026-02-16","2026-02-17","2026-02-18","2026-03-01","2026-03-02",
+      "2026-05-05","2026-05-24","2026-05-25","2026-06-06","2026-08-15","2026-08-17",
+      "2026-09-24","2026-09-25","2026-09-26","2026-10-03","2026-10-05","2026-10-09","2026-12-25",
+      "2027-01-01","2027-02-06","2027-02-07","2027-02-08","2027-02-09","2027-03-01",
+      "2027-05-01","2027-05-03","2027-05-05","2027-05-13","2027-06-06","2027-07-17",
+      "2027-07-19","2027-08-15","2027-08-16","2027-09-14","2027-09-15","2027-09-16",
+      "2027-10-03","2027-10-04","2027-10-09","2027-10-11","2027-10-15","2027-12-25","2027-12-27"
+    ];
+
+    let appState = null;
+    let groupedLeaves = {};
+
+    function toDateStr(d) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+    function parseDate(str) {
+      const [y, m, d] = str.split("-").map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function isWorkday(dateStr) {
+      const custom = (appState.customHolidays || []).find(h => h.date === dateStr && h.enabled);
+      if (custom) return false;
+      if (LEGAL_HOLIDAYS.includes(dateStr) && !(appState.disabledLegalHolidays || []).includes(dateStr)) return false;
+      const dow = parseDate(dateStr).getDay();
+      if ((dow === 0 || dow === 6) && !(appState.enabledWeekends || []).includes(dateStr)) return false;
+      return true;
+    }
+
+    function countWorkdaysDiff(fromStr, toStr) {
+      if (fromStr === toStr) return 0;
+      const forward = toStr > fromStr;
+      let cur = parseDate(fromStr);
+      let count = 0;
+      while (toDateStr(cur) !== toStr) {
+        cur.setDate(cur.getDate() + (forward ? 1 : -1));
+        if (isWorkday(toDateStr(cur))) count += forward ? 1 : -1;
+      }
+      return count;
+    }
+
+    function getOrderForDate(dateStr) {
+      if (appState.dayOverrides && appState.dayOverrides[dateStr]) {
+        return appState.dayOverrides[dateStr];
+      }
+      const sorted = [...(appState.anchors || [{ date: appState.anchorDate, order: appState.anchorOrder }])]
+        .sort((a, b) => a.date.localeCompare(b.date));
+      let active = sorted[0];
+      for (const a of sorted) {
+        if (a.date <= dateStr) active = a;
+        else break;
+      }
+      const diff = countWorkdaysDiff(active.date, dateStr);
+      const n = 6;
+      return Array.from({ length: n }, (_, i) => active.order[((i - diff) % n + n) % n]);
+    }
+
+    function render() {
+      if (!appState) return;
+      const yearFilter = document.getElementById("yearFilter").value;
+      const members = appState.members || ["이한경", "김영아", "심수연", "이새아", "장현경", "정희영"];
+      groupedLeaves = {};
+      members.forEach(m => { groupedLeaves[m] = []; });
+
+      // 필터 기준에 따른 날짜 범위 계산 (F: 3월~2월, C: 1월~12월)
+      let startDate = null;
+      let endDate = null;
+      if (yearFilter.startsWith("F:")) {
+        const startYear = Number(yearFilter.slice(2));
+        startDate = `${startYear}-03-01`;
+        endDate = `${startYear + 1}-02-29`; // 윤년(29일)까지 포함
+      } else if (yearFilter.startsWith("C:")) {
+        const year = Number(yearFilter.slice(2));
+        startDate = `${year}-01-01`;
+        endDate = `${year}-12-31`;
+      }
+
+      const leavesObj = appState.leaves || {};
+      Object.keys(leavesObj).sort().forEach(dateStr => {
+        if (startDate && (dateStr < startDate || dateStr > endDate)) return;
+        const order = getOrderForDate(dateStr);
+        const dayLeaves = leavesObj[dateStr];
+        Object.keys(dayLeaves).forEach(roomIdxStr => {
+          const roomIdx = Number(roomIdxStr);
+          const lv = dayLeaves[roomIdxStr];
+          if (lv && lv.isLeave) {
+            const memberName = members[order[roomIdx]] || `멤버${order[roomIdx] + 1}`;
+            if (!groupedLeaves[memberName]) groupedLeaves[memberName] = [];
+            groupedLeaves[memberName].push({
+              date: dateStr,
+              room: roomIdx + 1,
+              substitute: lv.substitute || ""
+            });
+          }
+        });
+      });
+
+      const container = document.getElementById("listContainer");
+      container.innerHTML = members.map(name => {
+        const list = groupedLeaves[name] || [];
+        const itemsHtml = list.length === 0
+          ? `<div class="empty-msg">등록된 휴가가 없습니다.</div>`
+          : list.map(item => {
+              const d = parseDate(item.date);
+              const label = `${item.date} (${DAY_NAMES[d.getDay()]})`;
+              return `
+                <div class="leave-item">
+                  <span class="leave-date">${label}</span>
+                  <span class="leave-meta">
+                    ${item.room}번 방
+                    ${item.substitute ? ` · <span class="sub-tag">대체: ${item.substitute}</span>` : ""}
+                  </span>
+                </div>
+              `;
+            }).join("");
+
+        return `
+          <div class="member-card">
+            <div class="member-header">
+              <span class="member-name">${name}</span>
+              <span class="count-badge">총 ${list.length}일</span>
+            </div>
+            <div class="leave-list">${itemsHtml}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // CSV 다운로드
+    document.getElementById("btnExportCsv").addEventListener("click", () => {
+      if (!appState) return;
+      let csv = "\uFEFF이름,날짜,요일,원래 방,대체자\n";
+      Object.keys(groupedLeaves).forEach(name => {
+        groupedLeaves[name].forEach(item => {
+          const dow = DAY_NAMES[parseDate(item.date).getDay()];
+          csv += `${name},${item.date},${dow},${item.room}번 방,${item.substitute}\n`;
+        });
+      });
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      const filterVal = document.getElementById("yearFilter").value;
+      let fileLabel = "전체기간";
+      if (filterVal.startsWith("F:")) {
+        const y = Number(filterVal.slice(2));
+        fileLabel = `${y}03_${y + 1}02`;
+      } else if (filterVal.startsWith("C:")) {
+        fileLabel = `${filterVal.slice(2)}년`;
+      }
+      link.href = URL.createObjectURL(blob);
+      link.download = `휴가_리스트_${fileLabel}.csv`;
+      link.click();
+    });
+
+    document.getElementById("yearFilter").addEventListener("change", render);
+
+    // Firebase 실시간 연결
+    try {
+      firebase.initializeApp(FIREBASE_CONFIG);
+      firebase.database().ref(DB_PATH).on("value", (snapshot) => {
+        appState = snapshot.val();
+        if (appState) {
+          document.getElementById("statusText").textContent = "실시간 DB 연동 완료";
+          render();
+        } else {
+          document.getElementById("statusText").textContent = "저장된 데이터가 없습니다.";
+        }
+      });
+    } catch (e) {
+      document.getElementById("statusText").textContent = "DB 연결 오류: " + e.message;
+    }
+  </script>
+</body>
+</html>

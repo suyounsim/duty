@@ -548,7 +548,7 @@
       }
       if (!state.logs) state.logs = [];
       state.logs.unshift({ time: timeStr, date: dateLabel, msg: message });
-      if (state.logs.length > 50) state.logs.length = 50;
+      if (state.logs.length > 20) state.logs.length = 20;
     }
 
     function renderLogs() {

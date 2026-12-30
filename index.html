@@ -60,13 +60,22 @@
     .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
     .cal-month { font-size: 18px; font-weight: 700; }
     .cal-nav-actions { display: flex; gap: 6px; }
-    .cal-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
-    .cal-weekdays .sun { color: var(--sunday); }
-    .cal-weekdays .sat { color: var(--saturday); }
-    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .cal-scroll-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(max-content, 1fr)); gap: 4px; }
+    .cal-weekday {
+      text-align: center; font-size: 12px; font-weight: 600; color: var(--muted);
+      padding-bottom: 4px;
+    }
+    .cal-weekday.sun { color: var(--sunday); }
+    .cal-weekday.sat { color: var(--saturday); }
     .cal-cell {
-      min-height: 98px; border: 1px solid var(--border); border-radius: 10px;
-      padding: 4px; display: flex; flex-direction: column; justify-content: flex-start; gap: 3px;
+      min-height: 124px;
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 5px; display: flex; flex-direction: column; justify-content: flex-start; gap: 3px;
       cursor: pointer; background: #fff; position: relative; transition: border-color 0.15s;
     }
     .cal-cell.empty { background: transparent; border-color: transparent; cursor: default; }
@@ -86,17 +95,19 @@
     .dot.leave { background: var(--leave); }
     .dot.manual { background: var(--manual); }
     .cell-summary {
-      font-size: 10px; line-height: 1.25; color: #374151;
-      display: flex; flex-direction: column; gap: 1px;
+      font-size: 12px; line-height: 1.3; color: #374151;
+      display: flex; flex-direction: column; gap: 2px;
     }
     .cell-line {
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap;
       font-weight: 600;
+      font-size: 12px;
+      line-height: 1.3;
     }
     .cell-line.is-leave {
       color: var(--leave);
       text-decoration: line-through;
-      opacity: 0.9;
+      opacity: 0.85;
     }
     .cell-sub {
       color: #0f766e;
@@ -104,9 +115,9 @@
       text-decoration: none;
       display: inline-block;
       margin-left: 2px;
-      font-size: 9px;
+      font-size: 11px;
     }
-    .cell-holiday-name { font-size: 9px; color: var(--sunday); font-weight: 600; line-height: 1.25; word-break: keep-all; white-space: normal; }
+    .cell-holiday-name { font-size: 10.5px; color: var(--sunday); font-weight: 600; line-height: 1.25; word-break: keep-all; white-space: normal; }
 
     .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 11px; color: var(--muted); }
     .legend span { display: inline-flex; align-items: center; gap: 4px; }
@@ -233,10 +244,9 @@
             <button class="btn btn-sm" id="btnNextMonth">다음 ›</button>
           </div>
         </div>
-        <div class="cal-weekdays">
-          <div class="sun">일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div class="sat">토</div>
+        <div class="cal-scroll-wrap">
+          <div class="cal-grid" id="calGrid"></div>
         </div>
-        <div class="cal-grid" id="calGrid"></div>
         <div class="legend">
           <span><i class="dot leave"></i> 휴가·대체자</span>
           <span><i class="dot manual"></i> 수동 수정</span>
@@ -518,7 +528,7 @@
       setTimeout(() => el.classList.remove("show"), 1800);
     }
 
-    // 수정 기록 추가 (최신순, 최대 50개 보관)
+    // 수정 기록 추가 (최신순, 최대 20개 보관)
     function addLog(targetDateStr, message) {
       const now = new Date();
       const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -625,6 +635,16 @@
       const grid = document.getElementById("calGrid");
       grid.innerHTML = "";
 
+      // 요일 헤더를 같은 그리드 안에 추가하여 날짜 칸 너비와 항상 일치시킴
+      DAY_NAMES.forEach((dayName, idx) => {
+        const wd = document.createElement("div");
+        wd.className = "cal-weekday";
+        if (idx === 0) wd.classList.add("sun");
+        else if (idx === 6) wd.classList.add("sat");
+        wd.textContent = dayName;
+        grid.appendChild(wd);
+      });
+
       const firstDay = new Date(viewYear, viewMonth, 1);
       const startDow = firstDay.getDay();
       const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
@@ -666,7 +686,7 @@
             const lv = dayLeaves[roomIdx] || {};
             if (lv.isLeave) {
               const subText = lv.substitute ? `<span class="cell-sub">(${lv.substitute})</span>` : "";
-              return `<div class="cell-line"><span class="is-leave" style="color:var(--leave); text-decoration:line-through;">${name}</span>${subText}</div>`;
+              return `<div class="cell-line"><span style="color:var(--leave); text-decoration:line-through; opacity:0.85;">${name}</span>${subText}</div>`;
             }
             if (lv.substitute) {
               return `<div class="cell-line">${name}<span class="cell-sub">(${lv.substitute})</span></div>`;
